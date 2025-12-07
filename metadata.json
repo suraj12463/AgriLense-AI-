@@ -1,0 +1,9 @@
+{
+  "name": "AgroLensAI",
+  "description": "EXECUTIVE SUMMARY: AgroLensAI is a world-class, AI-powered precision agriculture ecosystem designed to solve the critical information asymmetry in Indian farming. \n\nTECHNICAL ARCHITECTURE:\n1. Perception Layer (Gemini 2.5 Flash): Powers the 'Disease Scanner' for multimodal analysis of plant images and voice symptoms with low latency.\n2. Reasoning Layer (Gemini 3 Pro): Drives the 'Market Predictor' and 'Cost Calculator', utilizing complex reasoning and Google Search Grounding to fetch live financial data from government mandis.\n3. Interaction Layer (Gemini Live API): Enables the 'Vernacular Voice Assistant', breaking literacy barriers through real-time, bi-directional speech in Indian regional languages.\n\nCORE VALUE PROPOSITION:\n- Real-time, location-specific intelligence (Weather, Prices).\n- Scientific crop management via computer vision.\n- Financial literacy through precise cost-benefit analysis.\n\nMISSION: To democratize advanced agronomic technology, making precision farming accessible to every farmer regardless of land size or literacy level.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ]
+}
