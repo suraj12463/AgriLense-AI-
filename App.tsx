@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+
+import React, { useState, useEffect } from 'react';
 import { 
   Leaf, 
   Activity, 
@@ -6,7 +7,9 @@ import {
   Calculator, 
   Mic,
   LayoutDashboard,
-  HelpCircle
+  HelpCircle,
+  WifiOff,
+  CloudOff
 } from 'lucide-react';
 import DiseaseDetector from './components/DiseaseDetector';
 import YieldForecaster from './components/YieldForecaster';
@@ -20,6 +23,20 @@ import { AppView } from './types';
 const App: React.FC = () => {
   const [activeView, setActiveView] = useState<AppView>(AppView.DASHBOARD);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const renderContent = () => {
     switch (activeView) {
@@ -51,8 +68,17 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row font-sans text-slate-900">
+      
+      {/* Offline Banner */}
+      {!isOnline && (
+        <div className="fixed top-0 left-0 w-full bg-amber-500 text-white py-1 px-4 text-center text-xs font-bold z-[100] flex items-center justify-center gap-2 shadow-md animate-in slide-in-from-top duration-300">
+          <WifiOff className="w-3 h-3" />
+          Offline Mode: Accessing Cached Content
+        </div>
+      )}
+
       {/* Sidebar Navigation (Desktop) */}
-      <aside className="hidden md:flex flex-col w-72 bg-white border-r border-slate-200 fixed h-full z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)]">
+      <aside className={`hidden md:flex flex-col w-72 bg-white border-r border-slate-200 fixed h-full z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] transition-all ${!isOnline ? 'pt-6' : ''}`}>
         <div className="p-8 flex items-center gap-3">
           <div className="bg-gradient-to-br from-green-500 to-green-700 p-2.5 rounded-xl shadow-lg shadow-green-200">
             <LayoutDashboard className="text-white w-6 h-6" />
@@ -85,21 +111,27 @@ const App: React.FC = () => {
         </nav>
 
         <div className="p-4 border-t border-slate-100 bg-slate-50/50">
-          <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-5 text-white relative overflow-hidden shadow-lg group cursor-pointer" onClick={() => setIsVoiceActive(true)}>
+          <div 
+            className={`bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-5 text-white relative overflow-hidden shadow-lg group transition-all ${!isOnline ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`} 
+            onClick={() => isOnline && setIsVoiceActive(true)}
+          >
             <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-16 -mt-16 group-hover:scale-110 transition-transform duration-500" />
             <h4 className="font-bold mb-1 relative z-10">Voice Assistant</h4>
-            <p className="text-xs text-slate-300 mb-3 opacity-90 relative z-10 leading-relaxed">Speak in your local language to get instant farming advice.</p>
+            <p className="text-xs text-slate-300 mb-3 opacity-90 relative z-10 leading-relaxed">
+              {isOnline ? 'Speak in your local language for instant advice.' : 'Voice requires internet connection.'}
+            </p>
             <button 
+              disabled={!isOnline}
               className="w-full bg-white/10 hover:bg-white/20 transition-colors py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-bold backdrop-blur-sm border border-white/10"
             >
-              <Mic className="w-3.5 h-3.5" /> Activate
+              <Mic className="w-3.5 h-3.5" /> {isOnline ? 'Activate' : 'Unavailable'}
             </button>
           </div>
         </div>
       </aside>
 
       {/* Mobile Header */}
-      <div className="md:hidden bg-white/80 backdrop-blur-md px-4 py-3 flex items-center justify-between sticky top-0 z-30 border-b border-slate-100">
+      <div className={`md:hidden bg-white/80 backdrop-blur-md px-4 py-3 flex items-center justify-between sticky top-0 z-30 border-b border-slate-100 transition-all ${!isOnline ? 'mt-6' : ''}`}>
         <div className="flex items-center gap-2">
            <div className="bg-gradient-to-br from-green-500 to-green-700 p-2 rounded-lg">
             <LayoutDashboard className="text-white w-5 h-5" />
@@ -107,8 +139,9 @@ const App: React.FC = () => {
           <span className="font-bold text-slate-800 text-lg">AgroLens</span>
         </div>
         <button 
-          onClick={() => setIsVoiceActive(true)}
-          className="bg-slate-900 p-2.5 rounded-full text-white shadow-lg hover:bg-slate-800 transition-colors"
+          onClick={() => isOnline && setIsVoiceActive(true)}
+          disabled={!isOnline}
+          className={`p-2.5 rounded-full text-white shadow-lg transition-colors ${isOnline ? 'bg-slate-900 hover:bg-slate-800' : 'bg-slate-400'}`}
         >
           <Mic className="w-5 h-5" />
         </button>
