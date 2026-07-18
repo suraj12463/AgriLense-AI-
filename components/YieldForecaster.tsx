@@ -1,14 +1,15 @@
-
 import React, { useState, useEffect } from 'react';
-import { CloudRain, Droplets, Sun, Wind, Loader2, Cloud, CloudLightning, CloudSnow, ExternalLink, MapPin, Scale, AlertTriangle, TrendingUp, Sprout, Search, Edit2, CloudSun, ThermometerSun, Snowflake, Bell, X, Info, Settings, Check, BellRing } from 'lucide-react';
+import { CloudRain, Droplets, Sun, Wind, Loader2, CloudLightning, MapPin, AlertTriangle, Sprout, Edit2, Snowflake, Bell, X, BellRing } from 'lucide-react';
 import { getYieldAdvice, getCurrentWeather } from '../services/geminiService';
 import { YieldPredictionResult } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
+import { WeatherSparkline } from './WeatherSparkline';
 
 interface WeatherAlert {
   id: number;
   type: 'critical' | 'warning' | 'info';
   message: string;
-  category: 'frost' | 'heat' | 'wind' | 'storm' | 'humidity';
+  category: 'frost' | 'heat' | 'wind' | 'storm' | 'humidity' | 'rain';
 }
 
 interface AlertPreferences {
@@ -17,9 +18,12 @@ interface AlertPreferences {
   wind: boolean;
   storm: boolean;
   humidity: boolean;
+  rain: boolean;
+  windGusts: boolean;
 }
 
 const YieldForecaster: React.FC = () => {
+  const { language } = useLanguage();
   const [formData, setFormData] = useState({
     crop: '',
     landSize: '',
@@ -28,7 +32,6 @@ const YieldForecaster: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [prediction, setPrediction] = useState<YieldPredictionResult | null>(null);
   
-  // Weather State
   const [weather, setWeather] = useState<{
     temp: string;
     condition: string;
@@ -42,29 +45,28 @@ const YieldForecaster: React.FC = () => {
   const [retryLocation, setRetryLocation] = useState('');
   const [isEditingLocation, setIsEditingLocation] = useState(false);
   
-  // Alert State
   const [alerts, setAlerts] = useState<WeatherAlert[]>([]);
   const [dismissedAlerts, setDismissedAlerts] = useState<number[]>([]);
-  const [showAlertSettings, setShowAlertSettings] = useState(false);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(
     typeof Notification !== 'undefined' ? Notification.permission : 'denied'
   );
-  const [alertPreferences, setAlertPreferences] = useState<AlertPreferences>({
+  const [alertPreferences] = useState<AlertPreferences>({
     frost: true,
     heat: true,
     wind: true,
     storm: true,
-    humidity: true
+    humidity: true,
+    rain: true,
+    windGusts: true
   });
 
-  const requestNotificationPermission = async () => {
+  const requestPermission = async () => {
     if (typeof Notification !== 'undefined') {
       const permission = await Notification.requestPermission();
       setNotificationPermission(permission);
     }
   };
 
-  // Re-run alert logic whenever weather or preferences change
   useEffect(() => {
     if (!weather) return;
 
@@ -77,47 +79,42 @@ const YieldForecaster: React.FC = () => {
     let idCounter = Date.now();
 
     if (alertPreferences.frost && !isNaN(tempVal) && tempVal <= 5) {
-      newAlerts.push({ id: idCounter++, type: 'critical', message: 'Frost Alert: Low temperatures may damage sensitive crops.', category: 'frost' });
+      newAlerts.push({ id: idCounter++, type: 'critical', message: 'Frost Alert: Low temperatures.', category: 'frost' });
     }
-    
     if (alertPreferences.heat && !isNaN(tempVal) && tempVal >= 38) {
-      newAlerts.push({ id: idCounter++, type: 'warning', message: 'Heat Stress: Ensure crops are well-irrigated.', category: 'heat' });
+      newAlerts.push({ id: idCounter++, type: 'warning', message: 'Heat Stress.', category: 'heat' });
     }
-    
     if (alertPreferences.wind && !isNaN(windVal) && windVal > 25) {
-      newAlerts.push({ id: idCounter++, type: 'warning', message: 'High Wind Warning: Avoid spraying pesticides today.', category: 'wind' });
+      newAlerts.push({ id: idCounter++, type: 'warning', message: 'High Wind.', category: 'wind' });
     }
-
     if (alertPreferences.humidity && !isNaN(humVal) && humVal > 90) {
-      newAlerts.push({ id: idCounter++, type: 'info', message: 'High Humidity: Risk of fungal diseases detected.', category: 'humidity' });
+      newAlerts.push({ id: idCounter++, type: 'info', message: 'High Humidity.', category: 'humidity' });
     }
-    
-    if (alertPreferences.storm && (condStr.includes('storm') || condStr.includes('thunder') || condStr.includes('heavy rain') || condStr.includes('hail') || condStr.includes('flood'))) {
-         newAlerts.push({ id: idCounter++, type: 'critical', message: 'Severe Weather: Delay harvesting or sowing activities.', category: 'storm' });
+    if (alertPreferences.storm && (condStr.includes('storm') || condStr.includes('thunder'))) {
+      newAlerts.push({ id: idCounter++, type: 'critical', message: 'Severe Weather.', category: 'storm' });
+    }
+    if (alertPreferences.rain && (condStr.includes('heavy rain') || condStr.includes('downpour'))) {
+      newAlerts.push({ id: idCounter++, type: 'critical', message: 'Heavy Rain Alert.', category: 'rain' });
+    }
+    if (alertPreferences.windGusts && (condStr.includes('wind gusts') || windVal > 40)) {
+      newAlerts.push({ id: idCounter++, type: 'warning', message: 'High Wind Gusts.', category: 'wind' });
     }
 
     setAlerts(newAlerts);
 
-    // Trigger Browser Notification for Critical Alerts
     if (notificationPermission === 'granted' && newAlerts.some(a => a.type === 'critical')) {
-      const critical = newAlerts.find(a => a.type === 'critical')!;
-      new Notification('AgroLens Critical Weather Alert', {
-        body: critical.message,
-        icon: 'https://www.gstatic.com/lamda/images/gemini_sparkle_v002_d473530c27333a482473f.svg',
-        tag: 'weather-alert-' + critical.category
-      });
+      const critical = newAlerts.find(a => a.type === 'critical');
+      if (critical) {
+        new Notification('AgroLens Alert', { body: critical.message });
+      }
     }
   }, [weather, alertPreferences, notificationPermission]);
 
   const fetchWeather = async (query: string) => {
     setWeatherLoading(true);
     setLocationError(null);
-    setDismissedAlerts([]); 
-    
     try {
       const result = await getCurrentWeather(query);
-      
-      // Parse the structured text response
       const text = result.text || "";
       const tempMatch = text.match(/Temperature:\s*([\d\.]+)/i);
       const condMatch = text.match(/Condition:\s*(.+)/i);
@@ -133,20 +130,13 @@ const YieldForecaster: React.FC = () => {
         location: locMatch ? locMatch[1].trim() : query,
         sources: result.sources || []
       };
-      
       setWeather(weatherData);
-      // Cache weather data locally
       localStorage.setItem('cached_weather', JSON.stringify(weatherData));
       setIsEditingLocation(false);
     } catch (error) {
-      console.error("Weather fetch failed", error);
-      // Load from cache if network fails
       const cached = localStorage.getItem('cached_weather');
-      if (cached) {
-        setWeather(JSON.parse(cached));
-      } else {
-        setLocationError("Failed to fetch weather data. Please try again.");
-      }
+      if (cached) setWeather(JSON.parse(cached));
+      else setLocationError("Weather fetch failed.");
     } finally {
       setWeatherLoading(false);
     }
@@ -154,375 +144,112 @@ const YieldForecaster: React.FC = () => {
 
   useEffect(() => {
     if (weather) return;
-
-    // Try loading from cache first for instant UI
     const cached = localStorage.getItem('cached_weather');
     if (cached) setWeather(JSON.parse(cached));
-
-    if (!navigator.geolocation) {
-      setLocationError("Geolocation is not supported. Please enter manually.");
-      return;
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => fetchWeather(`${pos.coords.latitude}, ${pos.coords.longitude}`),
+        () => setLocationError("Location access denied.")
+      );
     }
-
-    setWeatherLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords;
-        fetchWeather(`${latitude}, ${longitude}`);
-      },
-      (error) => {
-        setWeatherLoading(false);
-        setLocationError("Location access denied. Please enter city manually.");
-      },
-      { timeout: 8000, enableHighAccuracy: false }
-    );
   }, []);
 
-  const getWeatherTheme = (condition: string = '') => {
-    const c = condition.toLowerCase();
-    if (c.includes('storm') || c.includes('thunder') || c.includes('lightning')) {
-      return {
-        bg: 'bg-gradient-to-br from-indigo-900 via-purple-900 to-slate-900',
-        icon: (
-          <div className="relative w-32 h-32 flex items-center justify-center">
-             <Cloud className="w-28 h-28 text-slate-400 drop-shadow-2xl absolute z-10" fill="currentColor" />
-             <CloudLightning className="w-20 h-20 text-yellow-400 absolute bottom-0 z-20 animate-[pulse_0.8s_ease-in-out_infinite]" fill="currentColor" />
-          </div>
-        ),
-        smallIcon: <CloudLightning className="w-6 h-6 text-yellow-400 animate-pulse" fill="currentColor" />,
-        accent: 'bg-indigo-400/20 ring-1 ring-indigo-400/30'
-      };
-    }
-    if (c.includes('snow') || c.includes('ice') || c.includes('blizzard') || c.includes('flurry')) {
-      return {
-        bg: 'bg-gradient-to-br from-blue-900 via-blue-800 to-slate-800',
-        icon: (
-          <div className="relative w-32 h-32 flex items-center justify-center">
-            <Cloud className="w-28 h-28 text-slate-200 drop-shadow-xl absolute top-0 z-10" fill="currentColor" />
-            <div className="absolute bottom-1 flex gap-3 z-0">
-               <Snowflake className="w-6 h-6 text-white animate-[bounce_3s_infinite]" style={{ animationDelay: '0s' }} fill="currentColor" />
-               <Snowflake className="w-4 h-4 text-blue-100 animate-[bounce_2.5s_infinite]" style={{ animationDelay: '0.5s' }} fill="currentColor" />
-               <Snowflake className="w-5 h-5 text-white/90 animate-[bounce_3.5s_infinite]" style={{ animationDelay: '1s' }} fill="currentColor" />
-            </div>
-          </div>
-        ),
-        smallIcon: <Snowflake className="w-6 h-6 text-white animate-spin" fill="currentColor" />,
-        accent: 'bg-blue-300/20 ring-1 ring-blue-300/30'
-      };
-    }
-    if (c.includes('rain') || c.includes('drizzle') || c.includes('shower') || c.includes('precip')) {
-      return {
-        bg: 'bg-gradient-to-br from-slate-700 via-slate-600 to-slate-500',
-        icon: (
-          <div className="relative w-32 h-32 flex items-center justify-center">
-            <Cloud className="w-28 h-28 text-slate-300 drop-shadow-xl absolute top-0 z-10" fill="currentColor" />
-            <div className="absolute bottom-2 left-6 flex gap-2 z-0">
-              <Droplets className="w-4 h-4 text-blue-300 animate-[bounce_1s_infinite]" style={{ animationDelay: '0ms' }} fill="currentColor" />
-              <Droplets className="w-4 h-4 text-blue-300 animate-[bounce_1s_infinite]" style={{ animationDelay: '200ms' }} fill="currentColor" />
-              <Droplets className="w-4 h-4 text-blue-300 animate-[bounce_1s_infinite]" style={{ animationDelay: '400ms' }} fill="currentColor" />
-            </div>
-          </div>
-        ),
-        smallIcon: <CloudRain className="w-6 h-6 text-blue-300 animate-bounce" fill="currentColor" />,
-        accent: 'bg-blue-400/20 ring-1 ring-blue-400/30'
-      };
-    }
-    if (c.includes('partly') || (c.includes('cloud') && c.includes('sun'))) {
-        return {
-          bg: 'bg-gradient-to-br from-blue-600 via-blue-500 to-slate-400',
-          icon: (
-            <div className="relative w-32 h-32 flex items-center justify-center">
-              <Sun className="w-20 h-20 text-yellow-300 absolute -top-2 -right-2 animate-[spin_10s_linear_infinite]" fill="currentColor" />
-              <Cloud className="w-24 h-24 text-white/90 absolute bottom-2 left-2 drop-shadow-lg" fill="currentColor" />
-            </div>
-          ),
-          smallIcon: <CloudSun className="w-6 h-6 text-yellow-300" fill="currentColor" />,
-          accent: 'bg-blue-500/20 ring-1 ring-blue-500/30'
-        };
-    }
-    if (c.includes('cloud') || c.includes('overcast') || c.includes('gloom') || c.includes('gray')) {
-      return {
-        bg: 'bg-gradient-to-br from-slate-600 via-slate-500 to-slate-400',
-        icon: (
-          <div className="relative w-32 h-32 flex items-center justify-center">
-            <Cloud className="w-24 h-24 text-slate-300 absolute top-1 right-1 animate-pulse" fill="currentColor" />
-            <Cloud className="w-24 h-24 text-slate-100 absolute bottom-1 left-1 drop-shadow-lg" fill="currentColor" />
-          </div>
-        ),
-        smallIcon: <Cloud className="w-6 h-6 text-slate-300 animate-pulse" fill="currentColor" />,
-        accent: 'bg-slate-300/20 ring-1 ring-slate-300/30'
-      };
-    }
-    if (c.includes('fog') || c.includes('mist') || c.includes('haze') || c.includes('wind') || c.includes('dust')) {
-        return {
-          bg: 'bg-gradient-to-br from-stone-600 via-stone-500 to-stone-400',
-          icon: (
-             <div className="relative w-32 h-32 flex flex-col items-center justify-center gap-3 opacity-90">
-                <Wind className="w-20 h-20 text-stone-200 animate-[pulse_2s_infinite]" />
-                <div className="w-24 h-1.5 bg-white/20 rounded-full animate-[pulse_1.5s_infinite]" />
-                <div className="w-16 h-1.5 bg-white/20 rounded-full animate-[pulse_2.5s_infinite]" />
-             </div>
-          ),
-          smallIcon: <Wind className="w-6 h-6 text-stone-300 animate-[pulse_2s_infinite]" />,
-          accent: 'bg-stone-300/20 ring-1 ring-stone-300/30'
-        };
-    }
-    return {
-      bg: 'bg-gradient-to-br from-blue-500 via-blue-400 to-sky-400',
-      icon: (
-        <div className="relative w-32 h-32 flex items-center justify-center">
-          <Sun className="w-28 h-28 text-yellow-300 drop-shadow-2xl animate-[spin_20s_linear_infinite]" fill="currentColor" />
-        </div>
-      ),
-      smallIcon: <Sun className="w-6 h-6 text-yellow-300 animate-[spin_6s_linear_infinite]" fill="currentColor" />,
-      accent: 'bg-white/20 ring-1 ring-white/30'
-    };
-  };
-
-  const theme = getWeatherTheme(weather?.condition);
+  const theme = (() => {
+    const c = (weather?.condition || '').toLowerCase();
+    if (c.includes('storm')) return { bg: 'bg-indigo-900', icon: <CloudLightning className="text-yellow-400" /> };
+    if (c.includes('rain')) return { bg: 'bg-slate-600', icon: <CloudRain className="text-blue-300" /> };
+    if (c.includes('snow')) return { bg: 'bg-blue-800', icon: <Snowflake className="text-white" /> };
+    return { bg: 'bg-blue-500', icon: <Sun className="text-yellow-300" /> };
+  })();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.crop || !formData.landSize) return;
     setLoading(true);
-    setPrediction(null);
     try {
       const loc = weather?.location || "";
-      const result = await getYieldAdvice(formData.crop, formData.landSize, formData.soilType, loc);
+      const result = await getYieldAdvice(formData.crop, formData.landSize, formData.soilType, loc, language);
       setPrediction(result);
-    } catch (e) {
-      console.error(e);
+    } catch (err) {
+      console.error(err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleManualLocationSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (retryLocation.trim()) fetchWeather(retryLocation);
-  };
-
-  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
-
   return (
     <div className="grid md:grid-cols-3 gap-6">
-      
-      {/* Real-time Weather Widget */}
-      <div className={`md:col-span-3 ${theme.bg} rounded-3xl p-8 text-white shadow-xl relative overflow-visible transition-all duration-700 min-h-[260px]`}>
-        <div className="absolute inset-0 overflow-hidden rounded-3xl">
-          <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-white/5 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-64 h-64 bg-black/10 rounded-full blur-3xl" />
-        </div>
-
-        {weatherLoading ? (
-            <div className="flex items-center justify-center h-48">
-                <Loader2 className="w-10 h-10 animate-spin text-white/50" />
-                <span className="ml-4 text-lg text-white/80 font-medium">Updating local weather...</span>
-            </div>
-        ) : locationError || isEditingLocation || !weather ? (
-            <div className="flex flex-col items-center justify-center h-full animate-in fade-in py-6 z-10 relative">
-                <div className="bg-white/20 p-4 rounded-full mb-4">
-                  <Cloud className="w-8 h-8 text-white" />
-                </div>
-                <p className="text-white mb-6 text-center px-4 font-medium text-lg">
-                  {locationError || "Enter farm location for localized weather alerts"}
-                </p>
-                <form onSubmit={handleManualLocationSubmit} className="flex flex-col sm:flex-row gap-3 w-full max-w-md px-4">
-                  <div className="relative flex-1 group">
-                    <MapPin className="w-5 h-5 text-slate-400 absolute left-4 top-3.5 group-focus-within:text-blue-500 transition-colors" />
-                    <input 
-                      type="text" 
-                      placeholder="City or District"
-                      value={retryLocation}
-                      onChange={(e) => setRetryLocation(e.target.value)}
-                      className="w-full pl-12 pr-4 py-3 rounded-2xl text-slate-900 text-base focus:outline-none focus:ring-4 focus:ring-white/30 shadow-lg"
-                      autoFocus
-                    />
-                  </div>
-                  <button 
-                    type="submit"
-                    className="bg-white text-blue-600 px-8 py-3 rounded-2xl text-base font-bold hover:bg-blue-50 transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
-                  >
-                    Check
-                  </button>
-                </form>
-            </div>
+      <div className={`md:col-span-3 ${theme.bg} rounded-3xl p-8 text-white relative`}>
+        {weatherLoading ? <Loader2 className="animate-spin" /> : !weather || isEditingLocation ? (
+          <form onSubmit={(e) => { e.preventDefault(); fetchWeather(retryLocation); }} className="flex gap-2">
+            <input type="text" value={retryLocation} onChange={e => setRetryLocation(e.target.value)} className="flex-1 p-3 rounded-xl text-slate-900" placeholder="Location" />
+            <button type="submit" className="bg-white text-blue-600 px-6 rounded-xl font-bold">Check</button>
+          </form>
         ) : (
-            <>
-                <div className="flex justify-between items-start relative z-10">
-                  <div className="flex-1">
-                      <div className="flex flex-wrap items-center gap-3 mb-2">
-                        <div className="flex items-center gap-2 bg-black/20 backdrop-blur-md px-3 py-1 rounded-full">
-                           <MapPin className="w-3 h-3 text-white/80" />
-                           <h2 className="text-sm font-semibold tracking-wide uppercase">{weather.location}</h2>
-                        </div>
-                        <button 
-                          onClick={() => setIsEditingLocation(true)}
-                          className="p-1.5 rounded-full hover:bg-white/20 text-white/70 hover:text-white transition-colors"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* Enable Real-time Notifications Button */}
-                        {notificationPermission !== 'granted' && (
-                          <button
-                            onClick={requestNotificationPermission}
-                            className="flex items-center gap-1.5 bg-yellow-400 text-slate-900 text-[10px] font-black uppercase px-2 py-1 rounded-full animate-bounce shadow-md hover:scale-105 transition-transform"
-                          >
-                             <BellRing className="w-3 h-3" />
-                             Enable Real-time Alerts
-                          </button>
-                        )}
-                        
-                        <div className="relative">
-                          <button
-                            onClick={() => setShowAlertSettings(!showAlertSettings)}
-                            className={`p-1.5 rounded-full transition-colors ${showAlertSettings ? 'bg-white text-blue-600' : 'hover:bg-white/20 text-white/70 hover:text-white'}`}
-                          >
-                            <Settings className="w-3.5 h-3.5" />
-                          </button>
-                          
-                          {showAlertSettings && (
-                            <div className="absolute top-8 left-0 z-40 bg-white rounded-xl shadow-xl p-4 w-48 animate-in fade-in zoom-in-95 duration-200">
-                               <h4 className="text-slate-800 font-bold text-xs uppercase tracking-wider mb-3">Alert Settings</h4>
-                               <div className="space-y-2">
-                                  {(Object.keys(alertPreferences) as Array<keyof AlertPreferences>).map(key => (
-                                    <button
-                                      key={key}
-                                      onClick={() => setAlertPreferences(p => ({...p, [key]: !p[key]}))}
-                                      className="flex items-center justify-between w-full text-left text-sm p-1.5 hover:bg-slate-50 rounded-lg group"
-                                    >
-                                      <span className="capitalize text-slate-700">{key}</span>
-                                      <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${alertPreferences[key] ? 'bg-blue-500 border-blue-500' : 'border-slate-300'}`}>
-                                         {alertPreferences[key] && <Check className="w-3 h-3 text-white" />}
-                                      </div>
-                                    </button>
-                                  ))}
-                               </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {alerts.filter(a => !dismissedAlerts.includes(a.id)).length > 0 && (
-                             <div className="ml-2 flex items-center gap-1.5 bg-red-500 text-white text-xs px-2 py-1 rounded-full animate-pulse shadow-sm">
-                                <Bell className="w-3 h-3 fill-current" />
-                                <span className="font-bold">{alerts.filter(a => !dismissedAlerts.includes(a.id)).length}</span>
-                             </div>
-                        )}
-                      </div>
-                      
-                      <div className="mt-6">
-                         <div className="flex items-end gap-3 mb-2">
-                            <div className="flex items-center gap-1">
-                                <ThermometerSun className="w-10 h-10 text-white/70 mb-2" />
-                                <span className="text-7xl font-bold tracking-tighter leading-none">{weather.temp}°</span>
-                            </div>
-                            <div className="pb-2 pl-2">
-                               <div className="flex items-center gap-2 mb-1">
-                                   {theme.smallIcon}
-                                   <p className="text-2xl font-medium capitalize opacity-90 leading-none">{weather.condition}</p>
-                               </div>
-                               <p className="text-white/60 text-sm font-medium">{today}</p>
-                            </div>
-                         </div>
-                         
-                         <div className="flex gap-3 mt-6">
-                            <div className={`px-4 py-2.5 rounded-xl ${theme.accent} backdrop-blur-md flex items-center gap-2.5 transition-colors`}>
-                                <Wind className="w-4 h-4 text-white/90" />
-                                <span className="font-semibold">{weather.wind} <span className="text-xs font-normal opacity-70">km/h</span></span>
-                            </div>
-                            <div className={`px-4 py-2.5 rounded-xl ${theme.accent} backdrop-blur-md flex items-center gap-2.5 transition-colors`}>
-                                <Droplets className="w-4 h-4 text-white/90" />
-                                <span className="font-semibold">{weather.humidity}<span className="text-xs font-normal opacity-70">%</span></span>
-                            </div>
-                         </div>
-                      </div>
+          <div className="relative">
+            <div className="flex items-center gap-3">
+              <span className="bg-black/20 px-3 py-1 rounded-full">{weather.location}</span>
+              <button onClick={() => setIsEditingLocation(true)}><Edit2 className="w-4 h-4" /></button>
+              {notificationPermission !== 'granted' && <button onClick={requestPermission} className="bg-yellow-400 text-slate-900 text-[10px] px-2 py-1 rounded-full"><BellRing className="w-3 h-3 inline mr-1" />Alerts</button>}
+            </div>
+            <div className="mt-8 flex items-end gap-4">
+              <span className="text-7xl font-bold">{weather.temp}°</span>
+              <div className="flex items-center gap-2">{theme.icon}<p className="text-2xl font-medium">{weather.condition}</p></div>
+            </div>
+            <div className="absolute top-0 right-0 max-w-[250px] space-y-2">
+              {alerts.filter(a => !dismissedAlerts.includes(a.id)).map(a => {
+                const borderColor = a.type === 'critical' ? 'border-red-500' : a.type === 'warning' ? 'border-orange-500' : 'border-blue-500';
+                const iconColor = a.type === 'critical' ? 'text-red-600' : a.type === 'warning' ? 'text-orange-600' : 'text-blue-600';
+                return (
+                  <div key={a.id} className={`bg-white text-slate-900 p-3 rounded-lg shadow-xl flex items-start gap-2 border-l-4 ${borderColor}`}>
+                    <AlertTriangle className={`${iconColor} w-4 h-4 shrink-0 mt-1`} />
+                    <p className="text-xs font-medium flex-1">{a.message}</p>
+                    <button onClick={() => setDismissedAlerts(p => [...p, a.id])}><X className="w-3 h-3" /></button>
                   </div>
-                  
-                  <div className="hidden sm:block transform translate-x-4 -translate-y-4 pointer-events-none">
-                    {theme.icon}
-                  </div>
-                </div>
-                
-                {/* Alert Notifications Area */}
-                <div className="absolute top-4 right-4 z-30 flex flex-col gap-2 max-w-[280px]">
-                   {alerts.map(alert => !dismissedAlerts.includes(alert.id) && (
-                      <div 
-                         key={alert.id}
-                         className={`backdrop-blur-xl bg-white/95 border-l-4 p-3 rounded-lg shadow-xl flex items-start gap-3 animate-in slide-in-from-right fade-in duration-500 ${
-                            alert.type === 'critical' ? 'border-red-500 text-red-900' : 
-                            alert.type === 'warning' ? 'border-orange-500 text-orange-900' : 'border-blue-500 text-blue-900'
-                         }`}
-                      >
-                         <div className="shrink-0 mt-0.5">
-                            {alert.type === 'critical' ? <AlertTriangle className="w-4 h-4 text-red-600" /> :
-                             alert.type === 'warning' ? <AlertTriangle className="w-4 h-4 text-orange-500" /> :
-                             <Info className="w-4 h-4 text-blue-500" />}
-                         </div>
-                         <div className="flex-1">
-                             <p className="text-xs font-bold uppercase tracking-wider opacity-80 mb-0.5">{alert.type} Alert</p>
-                             <p className="text-sm font-medium leading-tight">{alert.message}</p>
-                         </div>
-                         <button onClick={() => setDismissedAlerts(prev => [...prev, alert.id])} className="shrink-0 text-slate-400 hover:text-slate-700">
-                            <X className="w-4 h-4" />
-                         </button>
-                      </div>
-                   ))}
-                </div>
-            </>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
 
-      <div className="md:col-span-1 bg-white p-6 rounded-2xl shadow-sm border border-slate-100 h-fit">
-        <h3 className="font-bold text-slate-800 mb-4 text-lg">Field Details</h3>
+      {weather && (
+        <div className="md:col-span-3">
+          <WeatherSparkline
+            location={weather.location}
+            currentTemp={weather.temp}
+            currentCondition={weather.condition}
+          />
+        </div>
+      )}
+
+      <div className="md:col-span-1 bg-white p-6 rounded-2xl border border-slate-100">
+        <h3 className="font-bold mb-4">Field Details</h3>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-600 mb-1">Crop Type</label>
-            <input type="text" className="w-full p-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="e.g. Rice, Cotton" value={formData.crop} onChange={e => setFormData({...formData, crop: e.target.value})} required />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-600 mb-1">Land Size (Acres)</label>
-            <input type="number" className="w-full p-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="e.g. 2.5" value={formData.landSize} onChange={e => setFormData({...formData, landSize: e.target.value})} required />
-          </div>
-          <button type="submit" disabled={loading} className="w-full bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Generate Forecast'}
+          <input type="text" className="w-full p-3 border rounded-xl" placeholder="Crop" value={formData.crop} onChange={e => setFormData({...formData, crop: e.target.value})} required />
+          <input type="number" className="w-full p-3 border rounded-xl" placeholder="Acres" value={formData.landSize} onChange={e => setFormData({...formData, landSize: e.target.value})} required />
+          <button type="submit" disabled={loading} className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold disabled:opacity-50">
+            {loading ? <Loader2 className="animate-spin mx-auto" /> : 'Analyze'}
           </button>
         </form>
       </div>
 
-      <div className="md:col-span-2 space-y-6">
+      <div className="md:col-span-2">
         {prediction ? (
-          <>
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 animate-in fade-in slide-in-from-bottom-4">
-               <div className="flex items-center gap-3 mb-4">
-                 <div className="bg-green-100 p-2 rounded-lg"><Scale className="w-6 h-6 text-green-700" /></div>
-                 <h3 className="font-bold text-slate-800 text-lg">Yield Forecast</h3>
-                 <span className={`ml-auto px-3 py-1 rounded-full text-xs font-semibold ${prediction.confidenceScore.toLowerCase().includes('high') ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>{prediction.confidenceScore} Confidence</span>
-               </div>
-               <span className="text-4xl font-bold text-slate-900">{prediction.estimatedYield}</span>
-               <div className="mt-4 bg-slate-50 p-4 rounded-xl border border-slate-100 flex items-start gap-3">
-                  <TrendingUp className="w-5 h-5 text-slate-500 mt-0.5" />
-                  <div>
-                    <span className="text-sm font-semibold text-slate-700 block mb-1">Market Outlook</span>
-                    <p className="text-slate-600 text-sm">{prediction.marketOutlook}</p>
-                  </div>
-               </div>
+          <div className="bg-white p-6 rounded-2xl border border-slate-100 space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold">Result</h3>
+              <span className="bg-green-100 text-green-700 px-2 py-1 rounded text-xs">{prediction.confidenceScore}</span>
             </div>
-            <div className="grid md:grid-cols-2 gap-6">
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-blue-100 animate-in fade-in slide-in-from-bottom-4 delay-100">
-                <h4 className="font-bold text-slate-800 mb-4 flex items-center gap-2"><Droplets className="w-5 h-5 text-blue-500" /> Irrigation Plan</h4>
-                <ul className="space-y-3">{prediction.irrigationTips.map((tip, idx) => (<li key={idx} className="flex items-start gap-3 text-slate-600 text-sm"><div className="w-1.5 h-1.5 rounded-full bg-blue-400 mt-2 shrink-0" />{tip}</li>))}</ul>
-              </div>
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-orange-100 animate-in fade-in slide-in-from-bottom-4 delay-200">
-                <h4 className="font-bold text-slate-800 mb-4 flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-orange-500" /> Risk Factors</h4>
-                <ul className="space-y-3">{prediction.potentialRisks.map((risk, idx) => (<li key={idx} className="flex items-start gap-3 text-slate-600 text-sm"><div className="w-1.5 h-1.5 rounded-full bg-orange-400 mt-2 shrink-0" />{risk}</li>))}</ul>
-              </div>
+            <div className="text-4xl font-bold">{prediction.estimatedYield}</div>
+            <div className="text-sm">
+              <strong>Tips:</strong>
+              <ul className="list-disc pl-5 mt-2">{prediction.irrigationTips.map((t, i) => <li key={i}>{t}</li>)}</ul>
             </div>
-          </>
+          </div>
         ) : (
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 h-full flex flex-col items-center justify-center text-slate-400 space-y-4 min-h-[300px]">
-            <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center"><Sprout className="w-8 h-8 text-slate-300" /></div>
-            <p className="text-center max-w-xs">Field details are saved locally. Connect to internet for fresh AI insights.</p>
+          <div className="bg-white p-6 rounded-2xl border border-slate-100 h-full flex items-center justify-center text-slate-400">
+            <Sprout className="mr-2" /> Enter data for analysis
           </div>
         )}
       </div>

@@ -1,3 +1,4 @@
+
 export enum AppView {
   DASHBOARD = 'DASHBOARD',
   DISEASE_DETECTION = 'DISEASE_DETECTION',
@@ -5,7 +6,26 @@ export enum AppView {
   MARKET_PRICES = 'MARKET_PRICES',
   COST_CALCULATOR = 'COST_CALCULATOR',
   VOICE_ASSISTANT = 'VOICE_ASSISTANT',
-  HELP = 'HELP'
+  HELP = 'HELP',
+  SOIL_ANALYSIS = 'SOIL_ANALYSIS'
+}
+
+export interface SoilAnalysisResult {
+  ph: number;
+  nitrogen: string;
+  phosphorus: string;
+  potassium: string;
+  organicMatter: string;
+  soilType: string;
+  healthScore: number;
+  recommendations: string[];
+  fertilizerPlan: {
+    fertilizer: string;
+    dosage: string;
+    timing: string;
+  }[];
+  improvementSteps: string[];
+  localStandardsCompliance: string;
 }
 
 export interface DiseaseAnalysisResult {
@@ -14,6 +34,11 @@ export interface DiseaseAnalysisResult {
   symptoms: string[];
   treatment: string[];
   preventativeMeasures: string[];
+  isOfflineResult?: boolean;
+  matchedKeywords?: string[];
+  offlineMatchScore?: number;
+  keywordFrequencies?: { word: string; count: number }[];
+  keywordExplanation?: string;
 }
 
 export interface MarketTrend {

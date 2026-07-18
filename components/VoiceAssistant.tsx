@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Mic, MicOff, Volume2, X, Globe, Languages } from 'lucide-react';
+import { Mic, MicOff, X, Globe, Zap, Loader2, Volume2, MessageSquare } from 'lucide-react';
 import { liveClient, decodeAudio, decodeAudioData, encodeAudio } from '../services/geminiService';
 import { LiveServerMessage, Modality } from '@google/genai';
 
@@ -7,61 +7,72 @@ interface VoiceAssistantProps {
   onClose: () => void;
 }
 
+type AssistantStatus = 'connecting' | 'listening' | 'thinking' | 'responding' | 'error' | 'disconnected';
+
 const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onClose }) => {
   const [isActive, setIsActive] = useState(false);
-  const [status, setStatus] = useState('Ready to connect');
-  const [visualizerData, setVisualizerData] = useState<number[]>(new Array(5).fill(10));
+  const [status, setStatus] = useState<AssistantStatus>('connecting');
+  const [visualizerData, setVisualizerData] = useState<number[]>(new Array(20).fill(10));
   
-  // Audio Context Refs
   const inputAudioContextRef = useRef<AudioContext | null>(null);
   const outputAudioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const sessionPromiseRef = useRef<Promise<any> | null>(null);
   
-  // Playback State
   const nextStartTimeRef = useRef<number>(0);
   const sourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
+  const getStatusConfig = (s: AssistantStatus) => {
+    switch (s) {
+      case 'connecting': return { label: 'Initializing', color: 'text-blue-500', bg: 'bg-blue-50', icon: <Loader2 className="w-3 h-3 animate-spin" /> };
+      case 'listening': return { label: 'Listening', color: 'text-green-600', bg: 'bg-green-50', icon: <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" /> };
+      case 'thinking': return { label: 'Thinking', color: 'text-purple-600', bg: 'bg-purple-50', icon: <Zap className="w-3 h-3 animate-pulse" /> };
+      case 'responding': return { label: 'Responding', color: 'text-blue-600', bg: 'bg-blue-50', icon: <Volume2 className="w-3 h-3 animate-bounce" /> };
+      case 'error': return { label: 'Connection Error', color: 'text-red-600', bg: 'bg-red-50', icon: <X className="w-3 h-3" /> };
+      case 'disconnected': return { label: 'Session Ended', color: 'text-slate-500', bg: 'bg-slate-50', icon: <MicOff className="w-3 h-3" /> };
+    }
+  };
+
   const connect = useCallback(async () => {
     try {
-      setStatus('Connecting...');
+      setStatus('connecting');
       
-      // Initialize Audio Contexts
       inputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
       outputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
       
       const outputNode = outputAudioContextRef.current!.createGain();
       outputNode.connect(outputAudioContextRef.current!.destination);
 
-      // Get Microphone Stream
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
-      const model = 'gemini-2.5-flash-native-audio-preview-09-2025';
+      const model = 'gemini-2.5-flash-native-audio-preview-12-2025';
 
       sessionPromiseRef.current = liveClient.connect({
         model,
         callbacks: {
           onopen: () => {
-            setStatus('Listening...');
+            setStatus('listening');
             setIsActive(true);
 
-            // Setup Input Processing
             const inputCtx = inputAudioContextRef.current!;
             const source = inputCtx.createMediaStreamSource(stream);
             const scriptProcessor = inputCtx.createScriptProcessor(4096, 1, 1);
             
             scriptProcessor.onaudioprocess = (audioProcessingEvent) => {
                const inputData = audioProcessingEvent.inputBuffer.getChannelData(0);
-               
-               // Simple visualizer update
                const volume = inputData.reduce((acc, val) => acc + Math.abs(val), 0) / inputData.length;
+               
+               // Create dynamic bars based on volume
                setVisualizerData(prev => {
-                 const newData = [...prev.slice(1), Math.min(100, Math.max(10, volume * 500))];
+                 const newData = [...prev.slice(1)];
+                 const baseHeight = Math.min(100, Math.max(10, volume * 800));
+                 // Add some "jitter" to the bars for a more organic feel
+                 const height = baseHeight + (Math.random() * 15 - 7.5);
+                 newData.push(Math.max(10, Math.min(100, height)));
                  return newData;
                });
 
-               // Create PCM Blob
                const l = inputData.length;
                const int16 = new Int16Array(l);
                for (let i = 0; i < l; i++) {
@@ -84,27 +95,26 @@ const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onClose }) => {
             scriptProcessor.connect(inputCtx.destination);
           },
           onmessage: async (message: LiveServerMessage) => {
+            // Check for transcription to indicate thinking state
+            if (message.serverContent?.modelTurn) {
+              setStatus('responding');
+            } else if (message.serverContent?.turnComplete) {
+              setStatus('listening');
+            }
+
             const base64Audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
-            
             if (base64Audio) {
               const ctx = outputAudioContextRef.current!;
               nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
               
-              const audioBuffer = await decodeAudioData(
-                decodeAudio(base64Audio),
-                ctx,
-                24000,
-                1
-              );
-              
+              const audioBuffer = await decodeAudioData(decodeAudio(base64Audio), ctx, 24000, 1);
               const source = ctx.createBufferSource();
               source.buffer = audioBuffer;
               source.connect(outputNode);
-              
-              source.addEventListener('ended', () => {
+              source.addEventListener('ended', () => { 
                 sourcesRef.current.delete(source);
+                if (sourcesRef.current.size === 0) setStatus('listening');
               });
-              
               source.start(nextStartTimeRef.current);
               nextStartTimeRef.current += audioBuffer.duration;
               sourcesRef.current.add(source);
@@ -114,15 +124,16 @@ const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onClose }) => {
               sourcesRef.current.forEach(s => s.stop());
               sourcesRef.current.clear();
               nextStartTimeRef.current = 0;
+              setStatus('listening');
             }
           },
           onclose: () => {
-            setStatus('Disconnected');
+            setStatus('disconnected');
             setIsActive(false);
           },
           onerror: (err) => {
             console.error(err);
-            setStatus('Error occurred');
+            setStatus('error');
             setIsActive(false);
           }
         },
@@ -131,111 +142,94 @@ const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onClose }) => {
           speechConfig: {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } }
           },
-          systemInstruction: `You are AgroLens, a world-class agricultural AI assistant for India. 
-          
-          CRITICAL INSTRUCTION: You are MULTILINGUAL.
-          1. LISTEN carefully to the user's voice and DETECT the language (e.g., Hindi, Marathi, Tamil, Telugu, Kannada, Bengali, Gujarati, Punjabi, Malayalam, or English).
-          2. ALWAYS RESPOND IN THE EXACT SAME LANGUAGE the user speaks.
-          3. If the user mixes languages (e.g., Hindi + English), respond in a similar natural mix.
-          
-          Your Role: Help farmers with crop diseases, weather alerts, mandi market prices, and farming costs.
-          Tone: Friendly, respectful, simple, and concise. Avoid complex jargon. Speak slowly and clearly.`,
+          systemInstruction: `You are AgroLens, a dedicated agricultural expert assistant for Indian farmers. You support interaction in multiple Indian languages (vernacular). If the user speaks in a local language, respond in that same language. Your responses must be concise, practical, and immediately actionable. When discussing crop diseases, market prices, or farming techniques, focus on what the farmer needs to do next. Maintain a warm, helpful, and encouraging tone at all times. Avoid long explanations; strictly prioritize clear steps and advice.`
         }
       });
     } catch (e) {
       console.error("Connection failed", e);
-      setStatus('Failed to connect');
+      setStatus('error');
     }
   }, []);
 
   const disconnect = useCallback(() => {
-    if (sessionPromiseRef.current) {
-      sessionPromiseRef.current.then(session => session.close());
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(track => track.stop());
-    }
-    if (inputAudioContextRef.current) {
-      inputAudioContextRef.current.close();
-    }
-    if (outputAudioContextRef.current) {
-      outputAudioContextRef.current.close();
-    }
+    if (sessionPromiseRef.current) sessionPromiseRef.current.then(session => session.close());
+    if (mediaStreamRef.current) mediaStreamRef.current.getTracks().forEach(track => track.stop());
+    if (inputAudioContextRef.current) inputAudioContextRef.current.close();
+    if (outputAudioContextRef.current) outputAudioContextRef.current.close();
     setIsActive(false);
-    setStatus('Disconnected');
+    setStatus('disconnected');
   }, []);
 
   useEffect(() => {
     connect();
-    return () => {
-      disconnect();
-    };
+    return () => disconnect();
   }, [connect, disconnect]);
 
+  const statusConfig = getStatusConfig(status);
+
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl relative overflow-hidden animate-in fade-in zoom-in-95 duration-300">
-        {/* Decorative Background */}
-        <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-b from-green-100 to-white -z-10" />
+    <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-[2.5rem] w-full max-w-md p-8 shadow-2xl relative overflow-hidden flex flex-col items-center">
         
+        {/* Decorative Background Glow */}
+        <div className={`absolute -top-24 -left-24 w-64 h-64 rounded-full blur-[80px] transition-all duration-1000 opacity-20 ${status === 'responding' ? 'bg-blue-500 scale-125' : status === 'listening' ? 'bg-green-500' : 'bg-slate-500'}`} />
+        <div className={`absolute -bottom-24 -right-24 w-64 h-64 rounded-full blur-[80px] transition-all duration-1000 opacity-20 ${status === 'responding' ? 'bg-purple-500 scale-125' : status === 'listening' ? 'bg-emerald-500' : 'bg-slate-500'}`} />
+
         <button 
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors"
+          onClick={onClose} 
+          className="absolute top-6 right-6 p-2 bg-slate-100 rounded-full hover:bg-slate-200 transition-colors z-10"
         >
-          <X className="w-5 h-5 text-gray-600" />
+          <X className="w-5 h-5 text-slate-600" />
         </button>
 
-        <div className="flex flex-col items-center mt-4">
-          <div className={`w-24 h-24 rounded-full flex items-center justify-center mb-6 transition-all duration-300 relative ${isActive ? 'bg-green-100 ring-4 ring-green-50' : 'bg-gray-100'}`}>
-             {isActive ? (
-               <div className="flex items-center gap-1 h-8">
-                 {visualizerData.map((h, i) => (
-                   <div 
-                    key={i} 
-                    className="w-2 bg-green-500 rounded-full transition-all duration-75"
-                    style={{ height: `${h}%` }} 
-                   />
-                 ))}
-               </div>
-             ) : (
-               <MicOff className="w-10 h-10 text-gray-400" />
-             )}
-             {/* Language Icon Badge */}
-             <div className="absolute -bottom-1 -right-1 bg-white p-1.5 rounded-full shadow-sm border border-slate-100">
-                <Languages className="w-4 h-4 text-blue-500" />
-             </div>
-          </div>
-
-          <h2 className="text-2xl font-bold text-gray-800 mb-1">Agro Voice Assistant</h2>
-          <p className="text-gray-500 text-center mb-6 font-medium">{status}</p>
-
-          <div className="flex gap-4">
-            {!isActive ? (
-              <button 
-                onClick={connect}
-                className="flex items-center gap-2 bg-green-600 text-white px-8 py-3 rounded-full font-semibold hover:bg-green-700 transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5"
-              >
-                <Mic className="w-5 h-5" />
-                Start Listening
-              </button>
-            ) : (
-              <button 
-                onClick={disconnect}
-                className="flex items-center gap-2 bg-red-100 text-red-600 px-8 py-3 rounded-full font-semibold hover:bg-red-200 transition-all"
-              >
-                <MicOff className="w-5 h-5" />
-                Stop
-              </button>
-            )}
-          </div>
+        <div className="flex flex-col items-center w-full relative z-10 mt-8">
           
-          <div className="mt-8 bg-slate-50 p-3 rounded-xl border border-slate-100 w-full text-center">
-             <div className="flex items-center justify-center gap-2 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                <Globe className="w-3 h-3" /> Supported Languages
+          {/* Main Visualizer Orb */}
+          <div className={`w-32 h-32 rounded-full flex items-center justify-center mb-10 transition-all duration-500 ${isActive ? 'bg-white shadow-[0_0_50px_-10px_rgba(34,197,94,0.3)]' : 'bg-slate-50'}`}>
+             <div className="flex items-center gap-[3px] h-12 w-24 justify-center">
+               {visualizerData.map((h, i) => (
+                 <div 
+                   key={i} 
+                   className={`w-1 rounded-full transition-all duration-75 ${
+                     status === 'responding' ? 'bg-blue-500' : 
+                     status === 'listening' ? 'bg-green-500' : 
+                     'bg-slate-300'
+                   }`} 
+                   style={{ 
+                     height: status === 'responding' ? `${10 + Math.random() * 80}%` : `${h}%`,
+                     opacity: 0.3 + (i / visualizerData.length) * 0.7 
+                   }} 
+                 />
+               ))}
              </div>
-             <p className="text-sm text-slate-600 leading-relaxed">
-               Hindi • Marathi • Tamil • Telugu • Kannada <br/> Bengali • Gujarati • Punjabi • English
+          </div>
+
+          <div className="text-center space-y-2 mb-10">
+            <h2 className="text-3xl font-black text-slate-900 tracking-tight">AgroLens <span className="text-green-600">Live</span></h2>
+            
+            {/* Status Badge */}
+            <div className="flex justify-center">
+              <div className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-widest border transition-all duration-300 ${statusConfig?.bg} ${statusConfig?.color} ${status === 'error' ? 'border-red-100' : 'border-slate-100'}`}>
+                {statusConfig?.icon}
+                {statusConfig?.label}
+              </div>
+            </div>
+          </div>
+
+          {/* Prompt Suggestion */}
+          <div className="bg-slate-50 border border-slate-100 p-6 rounded-[1.5rem] w-full text-center">
+             <div className="flex items-center justify-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4">
+                <MessageSquare className="w-3 h-3" /> Sample Queries
+             </div>
+             <p className="text-sm text-slate-600 font-medium leading-relaxed italic">
+               "What are the best seeds for cotton in Gujarat?"<br/>
+               "How do I treat yellow spots on my rice leaves?"
              </p>
+          </div>
+
+          <div className="mt-8 flex items-center gap-3 text-slate-400">
+            <Globe className="w-4 h-4" />
+            <span className="text-xs font-bold uppercase tracking-widest">Multi-Lingual AI</span>
           </div>
         </div>
       </div>
