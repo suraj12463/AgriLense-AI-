@@ -2,6 +2,8 @@
 import React, { useState, useEffect } from 'react';
 import { Cloud, Sun, Droplets, ArrowRight, TrendingUp, Activity, Leaf, Calculator, MapPin, Calendar, Sparkles, ArrowUpRight, ArrowDownRight, Loader2, Compass } from 'lucide-react';
 import WeatherForecast from './WeatherForecast';
+import WeatherNotification from './WeatherNotification';
+import WeatherTrendChart from './WeatherTrendChart';
 import { AppView } from '../types';
 import { getCurrentWeather, getMarketTicker } from '../services/geminiService';
 
@@ -48,6 +50,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
+      <WeatherNotification />
       <div className="flex flex-col md:flex-row justify-between items-end gap-6">
         <div>
           <div className="flex items-center gap-2 text-slate-500 text-sm mb-1">
@@ -80,6 +83,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
           </div>
         )}
       </div>
+
+      <WeatherTrendChart />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {[

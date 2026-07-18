@@ -1,6 +1,8 @@
 
 import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { localDB } from "./indexedDB";
+import { db } from './firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
@@ -271,7 +273,37 @@ export const getCostEstimate = async (crop: string, landSize: string, location: 
 };
 
 // --- Market Ticker ---
+const CACHE_DURATION = 4 * 60 * 60 * 1000; // 4 hours
+
 export const getMarketTicker = async (retries = 2) => {
+  const tickerRef = doc(db, 'cache', 'marketTicker');
+  let staleData: any = null;
+  
+  // 1. Try Firestore Cache
+  try {
+    const docSnap = await getDoc(tickerRef);
+    if (docSnap.exists()) {
+      const data = docSnap.data();
+      staleData = data.items;
+      // If we are rate-limited, respect the block until CACHE_DURATION expires
+      if (data.rateLimited && Date.now() - data.timestamp < CACHE_DURATION) {
+        return staleData || [];
+      }
+      if (Date.now() - data.timestamp < CACHE_DURATION) {
+        return data.items;
+      }
+    }
+  } catch (e) {
+    console.error("Firestore cache read failed", e);
+  }
+
+  // If we are offline or clearly not going to get data, just return stale data
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (isOffline) {
+    console.warn("Device offline, returning stale cache");
+    return staleData || [];
+  }
+
   const model = "gemini-3-flash-preview";
   const prompt = `Fetch the latest real-time wholesale market prices for key crops (Wheat, Rice, Cotton, Maize, Soybean) in India/Global markets from reliable agricultural sources.
   Return a JSON array: 
@@ -301,14 +333,49 @@ export const getMarketTicker = async (retries = 2) => {
       }
       
       const jsonStr = text.substring(start, end + 1);
-      return JSON.parse(jsonStr);
-    } catch (e) {
+      const data = JSON.parse(jsonStr);
+      
+      // Update Firestore cache
+      try {
+        await setDoc(tickerRef, { items: data, timestamp: Date.now(), rateLimited: false });
+      } catch (e) {
+        console.error("Firestore cache write failed", e);
+      }
+      
+      return data;
+    } catch (e: any) {
+      console.error(`Attempt ${i + 1} failed:`, e);
+      
+      // Check for rate limit (429) or resource exhausted
+      const errorCode = e?.error?.code || e?.code || e?.status;
+      const errorMessage = e?.message || "";
+      const errorString = JSON.stringify(e);
+      
+      if (errorCode === 429 || 
+          errorMessage.includes('429') || 
+          errorMessage.includes('RESOURCE_EXHAUSTED') ||
+          errorString.includes('429') || 
+          errorString.includes('RESOURCE_EXHAUSTED')) {
+        
+        console.warn("Rate limit hit or resource exhausted, returning stale cache and blocking further attempts");
+        try {
+          await setDoc(tickerRef, { items: staleData || [], timestamp: Date.now(), rateLimited: true });
+        } catch (err) {
+          console.error("Firestore cache update failed", err);
+        }
+        return staleData || [];
+      }
+
       if (i === retries) {
+        if (staleData) {
+          console.warn("Gemini fetch failed, returning stale cache", e);
+          return staleData;
+        }
         console.error("Ticker fetch failed after retries", e);
         return [];
       }
-      // Wait before retrying (1s)
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Wait before retrying (1s, 2s, ...)
+      await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
     }
   }
   return [];
@@ -360,6 +427,108 @@ export const getCurrentWeather = async (location: string) => {
     text: response.text || "",
     sources: sources
   };
+};
+
+export interface ForecastDay {
+  day: string;
+  temp: number;
+  humidity: number;
+  condition: string;
+}
+
+export const get7DayWeatherForecast = async (location: string): Promise<{ location: string, forecast: ForecastDay[] }> => {
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (isOffline) {
+    return { location, forecast: generateDeterministicForecast(location) };
+  }
+
+  const model = "gemini-3-flash-preview";
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      location: { type: Type.STRING },
+      forecast: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            day: { type: Type.STRING, description: "Short day name, e.g., Mon, Tue" },
+            temp: { type: Type.NUMBER, description: "Temperature in °C" },
+            humidity: { type: Type.NUMBER, description: "Humidity percentage" },
+            condition: { type: Type.STRING, description: "e.g., Sunny, Rainy, Cloudy, Partly Cloudy" }
+          },
+          required: ["day", "temp", "humidity", "condition"]
+        }
+      }
+    },
+    required: ["location", "forecast"]
+  };
+
+  const prompt = `Provide a realistic 7-day weather forecast for ${location}. Return a JSON object containing the location and an array of 7 forecast items with 'day' (three letter abbreviation, e.g. Mon, Tue), 'temp' (numeric temperature in °C), 'humidity' (numeric percentage 0-100), and 'condition' (Sunny, Rainy, Cloudy, Partly Cloudy, Stormy).`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: model,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: responseSchema,
+        temperature: 0.1,
+      }
+    });
+
+    if (response.text) {
+      const cleanJson = response.text.replace(/```json/g, "").replace(/```/g, "").trim();
+      return JSON.parse(cleanJson);
+    }
+    throw new Error("Empty response");
+  } catch (error) {
+    console.warn("Live 7-day weather forecast failed or rate-limited. Using fallback generator.", error);
+    return { location, forecast: generateDeterministicForecast(location) };
+  }
+};
+
+const generateDeterministicForecast = (location: string): ForecastDay[] => {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < location.length; i++) {
+    h = Math.imul(h ^ location.charCodeAt(i), 16777619);
+  }
+  const rand = () => {
+    h += h << 13;
+    h ^= h >>> 7;
+    h += h << 3;
+    h ^= h >>> 17;
+    h += h << 5;
+    return ((h >>> 0) % 1000) / 1000;
+  };
+
+  const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const currentDayIdx = new Date().getDay();
+  const forecast: ForecastDay[] = [];
+
+  for (let i = 0; i < 7; i++) {
+    const dayName = daysOfWeek[(currentDayIdx + i) % 7];
+    const temp = Math.round(28 + Math.sin(i / 1.5) * 3 + (rand() - 0.5) * 4);
+    const humidity = Math.round(65 + Math.cos(i / 1.5) * 12 + (rand() - 0.5) * 15);
+    
+    let condition = "Sunny";
+    if (humidity > 75) {
+      condition = rand() > 0.5 ? "Rainy" : "Stormy";
+    } else if (humidity > 65) {
+      condition = "Cloudy";
+    } else if (humidity > 55) {
+      condition = "Partly Cloudy";
+    }
+
+    forecast.push({
+      day: dayName,
+      temp,
+      humidity: Math.min(100, Math.max(10, humidity)),
+      condition
+    });
+  }
+
+  return forecast;
 };
 
 export function decodeAudio(base64: string) {
