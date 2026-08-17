@@ -32,6 +32,7 @@ export interface CachedDiseaseScan {
   offlineMatchScore?: number;
   keywordFrequencies?: { word: string; count: number }[];
   keywordExplanation?: string;
+  alternativeMatches?: { diagnosis: string; score: number }[];
 }
 
 class AgroLensDatabase {
@@ -222,3 +223,4 @@ class AgroLensDatabase {
 }
 
 export const localDB = new AgroLensDatabase();
+export const agroLensDB = localDB;

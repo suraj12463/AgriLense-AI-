@@ -10,7 +10,6 @@ import {
   Legend, 
   Line 
 } from 'recharts';
-import { motion } from 'motion/react';
 import { Sun, Cloud, Droplets, CloudRain, CloudLightning, CloudSun, Sparkles, MapPin, Loader2 } from 'lucide-react';
 import { get7DayWeatherForecast, ForecastDay } from '../services/geminiService';
 import { useLanguage, Language } from '../contexts/LanguageContext';
@@ -178,12 +177,9 @@ const WeatherTrendChart: React.FC = () => {
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 15 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
+    <div 
       id="weather-trend-chart-card"
-      className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm w-full transition-all"
+      className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm w-full transition-all duration-300"
     >
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6 pb-4 border-b border-slate-50">
         <div>
@@ -331,8 +327,8 @@ const WeatherTrendChart: React.FC = () => {
                 name="Temperature" 
                 stroke="#f59e0b" 
                 strokeWidth={2.5}
-                fillOpacity={1} 
-                fill="url(#chartTempGrad)" 
+                fill="#f59e0b"
+                fillOpacity={0.15} 
               />
             )}
 
@@ -345,8 +341,8 @@ const WeatherTrendChart: React.FC = () => {
                 name="Humidity" 
                 stroke="#0ea5e9" 
                 strokeWidth={2.5}
-                fillOpacity={1} 
-                fill="url(#chartHumGrad)" 
+                fill="#0ea5e9"
+                fillOpacity={0.1} 
               />
             )}
           </AreaChart>
@@ -365,7 +361,7 @@ const WeatherTrendChart: React.FC = () => {
           ))}
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 };
 

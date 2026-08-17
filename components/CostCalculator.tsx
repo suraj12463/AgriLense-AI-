@@ -97,9 +97,23 @@ const CostCalculator: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="bg-slate-900 rounded-2xl shadow-lg p-6 text-white relative overflow-hidden">
-        <div className="flex items-center gap-2 mb-4 relative z-10">
-          <Sparkles className="w-5 h-5 text-yellow-400" />
-          <h2 className="text-lg font-bold">AI Cost Estimator</h2>
+        <div className="flex items-center justify-between mb-4 relative z-10">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-yellow-400" />
+            <h2 className="text-lg font-bold">AI Cost Estimator</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEstCrop("Wheat");
+              setEstSize("4");
+              setEstLocation("Punjab");
+            }}
+            className="text-[10px] font-bold text-yellow-200 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-1 rounded border border-white/20 transition-all cursor-pointer flex items-center gap-1"
+            id="cost-value-fill-btn"
+          >
+            Value Fill
+          </button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 relative z-10">
           <input type="text" placeholder="Crop" className="p-3 rounded-xl bg-white/10 border border-white/20 text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-green-500" value={estCrop} onChange={e => setEstCrop(e.target.value)} />

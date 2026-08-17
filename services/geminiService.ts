@@ -3,6 +3,8 @@ import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { localDB } from "./indexedDB";
 import { db } from './firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { FarmingTipResult } from '../types';
+
 
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
@@ -669,3 +671,209 @@ export const analyzeSoilSample = async (
 };
 
 export const liveClient = ai.live;
+
+// --- Semantic Chat Engine for FAQ (Chapter 25) ---
+export interface FaqQueryResult {
+  answer: string;
+  relatedTopics: string[];
+  groundingSources?: { title: string; uri: string }[];
+}
+
+export const askSemanticFaq = async (
+  question: string,
+  context: string = 'AgroLens AI Platform & Precision Agronomy',
+  language: string = 'en'
+): Promise<FaqQueryResult> => {
+  const model = "gemini-3.6-flash";
+  const prompt = `Act as an expert agricultural extension scientist and agronomist for AgroLens.
+Question: ${question}
+Context: ${context}
+
+Provide a clear, authoritative, and practical answer for the farmer.
+Also provide 3 relevant related agricultural topics/follow-up questions.
+IMPORTANT: Translate the entire answer and related topics into the "${language}" language.`;
+
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      answer: { type: Type.STRING, description: "Clear, concise, actionable answer" },
+      relatedTopics: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description: "3 related agronomy queries or topics"
+      }
+    },
+    required: ["answer", "relatedTopics"]
+  };
+
+  try {
+    const response = await ai.models.generateContent({
+      model: model,
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+        responseMimeType: "application/json",
+        responseSchema: responseSchema,
+        temperature: 0.2
+      }
+    });
+
+    const sources = extractUniqueSources(response.candidates?.[0]?.groundingMetadata);
+
+    if (response.text) {
+      const cleanJson = response.text.replace(/```json/g, "").replace(/```/g, "").trim();
+      const parsed = JSON.parse(cleanJson);
+      return {
+        answer: parsed.answer,
+        relatedTopics: parsed.relatedTopics || [],
+        groundingSources: sources
+      };
+    }
+    throw new Error("Empty FAQ response");
+  } catch (error) {
+    console.warn("Semantic FAQ query failed, returning fallback", error);
+    return {
+      answer: "AgroLens provides AI-driven crop disease diagnostics, soil optimization, yield forecasting, live Mandi price intelligence, and seasonal farming tips.",
+      relatedTopics: ["Disease Scanning", "Mandi Prices", "Soil Testing"]
+    };
+  }
+};
+
+
+// --- Farming Tips Service ---
+const generateFallbackFarmingTips = (location: string, season: string, language: string): FarmingTipResult => {
+  return {
+    headline: `Daily Agronomic Advice for ${season} in ${location}`,
+    season: season,
+    location: location,
+    summary: `During ${season} in ${location}, prioritize optimal soil moisture management, balanced crop nutrition, and proactive field monitoring for early pest control.`,
+    seasonalAdvice: [
+      {
+        title: "Precision Irrigation Control",
+        description: "Irrigate early in the morning or late evening to reduce evaporative loss. Check soil moisture at root depth before applying water.",
+        category: "irrigation"
+      },
+      {
+        title: "Nutrient Top-Dressing",
+        description: "Apply nitrogenous fertilizers (e.g., Urea) in split doses near root zones when soil moisture is adequate for rapid assimilation.",
+        category: "soil"
+      },
+      {
+        title: "Pest & Blight Field Scouting",
+        description: "Inspect the undersides of leaves for aphids, whiteflies, or early foliar spot lesions. Install yellow sticky traps around perimeter rows.",
+        category: "pest"
+      },
+      {
+        title: "Canopy & Weed Management",
+        description: "Maintain optimal plant spacing and weed-free zones around crop bases to prevent fungal microclimates and nutrient competition.",
+        category: "crop"
+      }
+    ],
+    todayChecklist: [
+      "Scout 10 random plants across field diagonals for pest symptoms.",
+      "Inspect drip nozzles or canal channels for blockages.",
+      "Clear drainage ditches to prevent waterlogging during heavy downpours.",
+      "Record soil temperature and moisture levels before fertilizer application."
+    ],
+    pestWarning: "Monitor for stem borer and leaf spot infestation under warm, humid conditions. Apply neem-based bio-pesticides as preventive spray.",
+    isCached: true
+  };
+};
+
+export const getDailyFarmingTips = async (
+  location: string = 'Punjab, India',
+  season?: string,
+  language: string = 'en'
+): Promise<FarmingTipResult> => {
+  const model = "gemini-3.6-flash";
+
+  const currentDate = new Date();
+  const currentMonthName = currentDate.toLocaleString('default', { month: 'long' });
+  const monthNum = currentDate.getMonth() + 1;
+
+  let inferredSeason = season;
+  if (!inferredSeason || inferredSeason === 'Auto') {
+    if (monthNum >= 6 && monthNum <= 9) {
+      inferredSeason = 'Monsoon / Kharif';
+    } else if (monthNum >= 10 || monthNum <= 2) {
+      inferredSeason = 'Winter / Rabi';
+    } else {
+      inferredSeason = 'Summer / Zaid';
+    }
+  }
+
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (isOffline) {
+    return generateFallbackFarmingTips(location, inferredSeason, language);
+  }
+
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      headline: { type: Type.STRING, description: "Daily agronomic headline for farmers" },
+      season: { type: Type.STRING, description: "Season name" },
+      location: { type: Type.STRING, description: "Location name" },
+      summary: { type: Type.STRING, description: "2-sentence summary of today's agronomic advice" },
+      seasonalAdvice: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING, description: "Actionable tip title" },
+            description: { type: Type.STRING, description: "Detailed, practical advice" },
+            category: { type: Type.STRING, description: "One of: 'crop', 'irrigation', 'pest', 'soil', 'harvest'" }
+          },
+          required: ["title", "description", "category"]
+        }
+      },
+      todayChecklist: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description: "3 to 5 actionable tasks for today"
+      },
+      pestWarning: { type: Type.STRING, description: "Prevalent pest or disease alert for this season, or empty if clear" }
+    },
+    required: ["headline", "season", "location", "summary", "seasonalAdvice", "todayChecklist"]
+  };
+
+  const prompt = `Act as an expert agricultural extension scientist and local agronomist.
+Provide real-time, daily location-aware farming tips and agronomic advice for a farmer in "${location}" during the "${inferredSeason}" season (Current Month: ${currentMonthName}).
+
+Requirements:
+1. Search and leverage current weather patterns, crop production guides, and active regional pest advisories for "${location}" in ${currentMonthName}.
+2. Provide 4 distinct advice points covering crop management, irrigation, soil health/fertilizers, and pest/disease prevention.
+3. Provide 4 clear, practical daily tasks in todayChecklist.
+4. Include an active pestWarning if applicable.
+5. IMPORTANT: Translate the ENTIRE JSON output into the "${language}" language.
+6. Return output strictly matching the specified JSON schema.`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: model,
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+        responseMimeType: "application/json",
+        responseSchema: responseSchema,
+        temperature: 0.2
+      }
+    });
+
+    const sources = extractUniqueSources(response.candidates?.[0]?.groundingMetadata);
+
+    if (response.text) {
+      const cleanJson = response.text.replace(/```json/g, "").replace(/```/g, "").trim();
+      const parsed = JSON.parse(cleanJson);
+      return {
+        ...parsed,
+        sources,
+        isCached: false
+      };
+    }
+    throw new Error("Empty response");
+  } catch (error) {
+    console.warn("Live Farming Tips generation failed or rate-limited. Falling back to local advisory.", error);
+    return generateFallbackFarmingTips(location, inferredSeason, language);
+  }
+};
+

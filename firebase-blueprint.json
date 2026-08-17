@@ -11,12 +11,39 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "When the profile was created" }
       },
       "required": ["userId", "email", "createdAt"]
+    },
+    "consultationTicket": {
+      "title": "Verified Expert Consultation Ticket",
+      "description": "High stakes agricultural consultation query submitted to verified agronomists",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "farmerName": { "type": "string" },
+        "farmerPhone": { "type": "string" },
+        "location": { "type": "string" },
+        "crop": { "type": "string" },
+        "variety": { "type": "string" },
+        "acreageAffected": { "type": "number" },
+        "estimatedFinancialRisk": { "type": "number" },
+        "stakesTier": { "type": "string" },
+        "urgency": { "type": "string" },
+        "title": { "type": "string" },
+        "symptomsDescription": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "farmerName", "crop", "title", "symptomsDescription", "status", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "userProfile" },
       "description": "User profiles"
+    },
+    "/expert_consultations/{consultationId}": {
+      "schema": { "$ref": "consultationTicket" },
+      "description": "Moderated expert consultations and agronomist clinical prescriptions"
     }
   }
 }
+

@@ -1,9 +1,34 @@
 
 import React, { useState, useEffect } from 'react';
-import { Cloud, Sun, Droplets, ArrowRight, TrendingUp, Activity, Leaf, Calculator, MapPin, Calendar, Sparkles, ArrowUpRight, ArrowDownRight, Loader2, Compass } from 'lucide-react';
+import { 
+  Cloud, 
+  Sun, 
+  Droplets, 
+  ArrowRight, 
+  TrendingUp, 
+  Activity, 
+  Leaf, 
+  Calculator, 
+  MapPin, 
+  Calendar, 
+  Sparkles, 
+  ArrowUpRight, 
+  ArrowDownRight, 
+  Loader2, 
+  Compass, 
+  Radio, 
+  FileText,
+  Plane,
+  Sprout,
+  Building2,
+  ShieldAlert,
+  Users,
+  Stethoscope
+} from 'lucide-react';
 import WeatherForecast from './WeatherForecast';
 import WeatherNotification from './WeatherNotification';
 import WeatherTrendChart from './WeatherTrendChart';
+import FarmingTips from './FarmingTips';
 import { AppView } from '../types';
 import { getCurrentWeather, getMarketTicker } from '../services/geminiService';
 
@@ -86,20 +111,36 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
       <WeatherTrendChart />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <FarmingTips />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         {[
-          { id: AppView.DISEASE_DETECTION, label: 'Disease Scanner', icon: Leaf, color: 'green' },
-          { id: AppView.SOIL_ANALYSIS, label: 'Soil Health', icon: Compass, color: 'emerald' },
-          { id: AppView.YIELD_FORECAST, label: 'Yield & Plan', icon: Activity, color: 'blue' },
-          { id: AppView.MARKET_PRICES, label: 'Market Prices', icon: TrendingUp, color: 'purple' },
-          { id: AppView.COST_CALCULATOR, label: 'Cost Estimation', icon: Calculator, color: 'orange' }
+          { id: AppView.EXPERT_CONSULTATION, label: 'Verified Expert Desk', desc: 'ICAR / SAU High-Stakes Prescriptions', icon: Stethoscope, color: 'indigo' },
+          { id: AppView.COMMUNITY_HUB, label: 'Krishi Community & Tool Share', desc: 'Equipment Rental & WhatsApp Alerts', icon: Users, color: 'emerald' },
+          { id: AppView.GIS_MAPPER, label: 'Live Field GIS Map', desc: 'Satellite Zonation & Drone Flight HUD', icon: Plane, color: 'indigo' },
+          { id: AppView.GROWTH_SIMULATOR, label: 'Crop Growth & GDD', desc: 'Phenology Stages & Degree Days', icon: Sprout, color: 'emerald' },
+          { id: AppView.GOV_SCHEMES, label: 'Gov Subsidies & Schemes', desc: 'PM-Kisan & Solar Pump Grants', icon: Building2, color: 'amber' },
+          { id: AppView.AGRO_RADAR, label: 'Pest & Spore Radar', desc: '15km Early Warning Vector Sweep', icon: ShieldAlert, color: 'rose' },
+          { id: AppView.DISEASE_DETECTION, label: 'Disease Scanner', desc: 'AI Vision & Offline Pathology', icon: Leaf, color: 'green' },
+          { id: AppView.SOIL_ANALYSIS, label: 'Soil Health & NPK', desc: 'NPK Dosage & Lab Scanner', icon: Compass, color: 'teal' },
+          { id: AppView.IOT_DRONE, label: 'IoT & Drone Telemetry', desc: 'Modbus RS485 & Valve Actuation', icon: Radio, color: 'cyan' },
+          { id: AppView.YIELD_FORECAST, label: 'Yield & Plan', desc: 'Harvest & Irrigation Forecast', icon: Activity, color: 'blue' },
+          { id: AppView.MARKET_PRICES, label: 'Market Prices', desc: 'Mandi Rates & 6M Outlook', icon: TrendingUp, color: 'purple' },
+          { id: AppView.COST_CALCULATOR, label: 'Cost Estimation', desc: 'Input Matrix & Budget Pie', icon: Calculator, color: 'orange' },
+          { id: AppView.REPORT, label: 'Project Report & Dossier', desc: 'Printable Farm Health Dossier', icon: FileText, color: 'slate' }
         ].map(card => (
-          <button key={card.label} onClick={() => onNavigate(card.id)} className="bg-white p-6 rounded-2xl shadow-sm border hover:shadow-md transition-all text-left group">
-            <div className={`bg-${card.color}-100 w-12 h-12 rounded-xl flex items-center justify-center mb-4 text-${card.color}-600 group-hover:bg-${card.color}-600 group-hover:text-white transition-colors`}>
-              <card.icon className="w-6 h-6" />
+          <button key={card.label} onClick={() => onNavigate(card.id)} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 hover:border-slate-300 hover:shadow-md transition-all text-left group flex flex-col justify-between">
+            <div>
+              <div className="bg-slate-100 w-11 h-11 rounded-xl flex items-center justify-center mb-3 text-slate-700 group-hover:bg-green-600 group-hover:text-white transition-colors">
+                <card.icon className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-sm text-slate-800 leading-snug">{card.label}</h3>
+              <p className="text-[11px] text-slate-500 mt-1">{card.desc}</p>
             </div>
-            <h3 className="font-bold text-base leading-snug">{card.label}</h3>
-            <div className={`flex items-center text-${card.color}-600 text-sm font-bold mt-2`}>Start <ArrowRight className="w-4 h-4 ml-1" /></div>
+            <div className="flex items-center text-green-700 text-xs font-bold mt-3 pt-2 border-t border-slate-100">
+              <span>Open Tool</span>
+              <ArrowRight className="w-3.5 h-3.5 ml-1 group-hover:translate-x-1 transition-transform" />
+            </div>
           </button>
         ))}
       </div>
